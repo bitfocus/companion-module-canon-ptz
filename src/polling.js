@@ -78,6 +78,12 @@ module.exports = {
 						self.storeData(self.parseLine(str_raw[i]))
 					}
 
+					//Tally state and mode may be reported in either order, or only one
+					//field may change. Resolve both after parsing the entire response.
+					if (self.data.info.some(([name]) => name === 'f.tally' || name === 'f.tally.mode')) {
+						self.updateTallyReadback()
+					}
+
 					self.updateCropShape()
 
 					self.updateStatus(InstanceStatus.Ok)
@@ -222,6 +228,24 @@ module.exports = {
 		}
 	},
 
+	//The camera reports a single tally state plus a mode. Recompute both
+	//readbacks rather than leaving a previous mode's tally latched on.
+	updateTallyReadback() {
+		const { tallyState, tallyMode } = this.data
+		if (tallyState === 'off') {
+			this.data.tallyProgram = 'off'
+			this.data.tallyPreview = 'off'
+		}
+		else if (tallyState === 'on' && ['program', 'preview', 'preview_program'].includes(tallyMode)) {
+			this.data.tallyProgram = tallyMode === 'program' || tallyMode === 'preview_program' ? 'on' : 'off'
+			this.data.tallyPreview = tallyMode === 'preview' || tallyMode === 'preview_program' ? 'on' : 'off'
+		}
+		else {
+			this.data.tallyProgram = ''
+			this.data.tallyPreview = ''
+		}
+	},
+
 	storeData(str) {
 		let self = this;
 
@@ -255,12 +279,7 @@ module.exports = {
 					self.data.tallyState = str[1];
 					break;
 				case 'f.tally.mode':
-					if (str[1] === 'preview') {
-						self.data.tallyPreview = self.data.tallyState;
-					}
-					else {
-						self.data.tallyProgram = self.data.tallyState;
-					}
+					self.data.tallyMode = str[1];
 					break;
 				case 'c.1.zoom.mode':
 					self.data.digitalZoom = str[1];
