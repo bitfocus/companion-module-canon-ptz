@@ -35,8 +35,6 @@ module.exports = {
 		clearInterval(self.pollTimer);
 		delete self.pollTimer
 
-		clearInterval(self.pollTrackingTimer);
-		delete self.pollTrackingTimer;
 	},
 
 	async getCameraInformation() {

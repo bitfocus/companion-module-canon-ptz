@@ -66,28 +66,30 @@ const NO_RESPONSE = 'No response received from server. Is the Camera Online? Are
 
 module.exports = {
 	initTrackingPolling() {
-		let self = this;
-
-		// Cleanup old interval
-		if (self.pollTrackingTimer) {
-			clearInterval(self.pollTrackingTimer);
-		}
-
-		// Setup polling if enabled
-		if (self.pollTrackingTimer === undefined && self.config.enableTracking == true) {
-			self.pollTrackingTimer = setInterval(() => {
-				self.getCameraTrackingConfig.bind(self)();
-				self.getCameraTrackingInformation.bind(self)();
-			}, self.config.trackingInterval)
-		}
+		const self = this;
+		self.stopTrackingPolling();
+		if (!self.config.enableTracking) return;
+		const generation = self.trackingPollGeneration;
+		const poll = async () => {
+			if (generation !== self.trackingPollGeneration) return;
+			try {
+				// Do not overlap cycles; status is independent of config.
+				await self.getCameraTrackingInformation();
+				if (generation !== self.trackingPollGeneration) return;
+				await self.getCameraTrackingConfig();
+			} finally {
+				if (generation === self.trackingPollGeneration) {
+					self.pollTrackingTimer = setTimeout(poll, Math.max(500, Number(self.config.trackingInterval) || 1000));
+				}
+			}
+		};
+		self.pollTrackingTimer = setTimeout(poll, 0);
 	},
 
 	stopTrackingPolling() {
-		let self = this;
-		//self.log('error', 'Stopping Polling due to Server error.');
-
-		clearInterval(self.pollTrackingTimer);
-		delete self.pollTrackingTimer
+		clearTimeout(this.pollTrackingTimer);
+		delete this.pollTrackingTimer;
+		this.trackingPollGeneration = (this.trackingPollGeneration || 0) + 1;
 	},
 
 	async sendTrackingRequest(cmd) {
@@ -106,7 +108,11 @@ module.exports = {
 			self.trackingApiKey = trackingApiKey;
 		}
 
-		return await self.trackingApi.sendRequest(cmd);
+		// Serialize all requests sharing a digest nonce, including ON/OFF.
+		const api = self.trackingApi;
+		const work = (self.trackingQueue || Promise.resolve()).catch(() => {}).then(() => api.sendRequest(cmd));
+		self.trackingQueue = work;
+		return await work;
 	},
 
 	trackingUnauthorized() {
@@ -121,133 +127,47 @@ module.exports = {
 	},
 
 	async getCameraTrackingConfig() {
-		let self = this;
-
-		let cmd = `get_config.cgi?keys=${TRACKING_CONFIG_KEYS.join(',')}`;
-		let extraCmd = `get_config.cgi?keys=${TRACKING_CONFIG_EXTRA_KEYS.join(',')}`;
-		//One after the other: both share a Digest nonce count, and the camera may
-		//reject a request whose count arrives out of order
-		let result = await self.sendTrackingRequest(cmd);
-		let extraResult = await self.sendTrackingRequest(extraCmd);
-
-		//do something with data
-		try {
-			if (result && result.response && result.response.data) {
-				try {
-					let config = parseTrackingConfig(result);
-
-					if (config === undefined) {
-						if (self.config.verbose) {
-							self.log('error', `Error Getting Tracking Config Data: ${result.response.data.status_code} ${result.response.data.description}`);
-						}
-						return;
-					}
-
-					//The extra keys are optional: if the app rejects them, keep whatever was there before
-					let extraConfig = parseTrackingConfig(extraResult) || {};
-
-					self.data.trackingConfig = Object.assign({}, self.data.trackingConfig, extraConfig, config);
-					self.updateStatus(InstanceStatus.Ok)
-
-					self.checkVariables()
-					self.checkFeedbacks()
-				}
-				catch(error) {
-					if (self.config.verbose) {
-						self.log('error', `Error Getting Data: ${error}`);
-					}
-					//self.updateStatus(InstanceStatus.Error)
-				}
-			}
-			else if (result && result.unauthorized === true) {
-				self.trackingUnauthorized()
-			}
-			else {
-				if (!self.errorTrackingCount) {
-					if (self.config.verbose) {
-						self.log('error', `Error Getting Tracking Config Data: ${trackingErrorText(result, NO_RESPONSE)}`);
-						clearInterval(self.pollTrackingTimer);
-					}
-					//self.updateStatus(InstanceStatus.ConnectionFailure)
-				}
-
-				// Cleanup polling
-				if (self.config.continuePolling !== true) {
-					self.stopTrackingPolling()
-				}
-
-				self.errorTrackingCount++;
-			}
+		const self = this;
+		const generation = self.trackingPollGeneration;
+		const result = await self.sendTrackingRequest(`get_config.cgi?keys=${TRACKING_CONFIG_KEYS.join(',')}`);
+		if (generation !== self.trackingPollGeneration) return;
+		let config = parseTrackingConfig(result);
+		// Older/Lite add-ons can reject a key in the batch. This must not
+		// suppress the only setting the on/off indicator actually needs.
+		if (!config || config.trackingEnable === undefined) {
+			const single = await self.sendTrackingRequest('get_config.cgi?keys=trackingEnable');
+			if (generation !== self.trackingPollGeneration) return;
+			const fallback = parseTrackingConfig(single);
+			if (fallback) config = Object.assign({}, config, fallback);
 		}
-		catch(error) {
-			if (self.config.verbose) {
-				self.log('error', `Error Getting Data: ${error}`);
-			}
-			//self.updateStatus(InstanceStatus.Error)
-			// Cleanup polling
-			if (self.config.continuePolling !== true) {
-				self.stopTrackingPolling()
-			}
+		const extraResult = await self.sendTrackingRequest(`get_config.cgi?keys=${TRACKING_CONFIG_EXTRA_KEYS.join(',')}`);
+		if (generation !== self.trackingPollGeneration) return;
+		const updated = Object.assign({}, self.data.trackingConfig, parseTrackingConfig(extraResult) || {}, config || {});
+		if (!config || ![0, 1, '0', '1'].includes(config.trackingEnable)) {
+			delete updated.trackingEnable;
+			if (self.config.verbose) self.log('debug', `Error Getting Tracking Config Data: ${trackingErrorText(result, NO_RESPONSE)}`);
 		}
+		self.data.trackingConfig = updated;
+		self.checkVariables();
+		self.checkFeedbacks();
 	},
 
 	async getCameraTrackingInformation() {
-		let self = this;
-
-		let cmd = 'track_info.cgi';
-		let result = await self.sendTrackingRequest(cmd);
-
-		//do something with data
-		try {
-			if (result && result.response && result.response.data) {
-				let data = result.response.data;
-
-				try {
-					self.data.trackingInformation = data;
-					//do stuff with the info data here
-
-					self.updateStatus(InstanceStatus.Ok)
-
-					self.checkVariables()
-					self.checkFeedbacks()
-				}
-				catch(error) {
-					if (self.config.verbose) {
-						self.log('error', `Error Getting Data: ${error}`);
-					}
-					//self.updateStatus(InstanceStatus.Error)
-				}
-			}
-			else if (result && result.unauthorized === true) {
-				self.trackingUnauthorized()
-			}
-			else {
-				if (!self.errorTrackingCount) {
-					if (self.config.verbose) {
-						self.log('error', `Error Getting Tracking Information Data: ${trackingErrorText(result, NO_RESPONSE)}`);
-						clearInterval(self.pollTrackingTimer);
-					}
-					//self.updateStatus(InstanceStatus.ConnectionFailure)
-				}
-
-				// Cleanup polling
-				if (self.config.continuePolling !== true) {
-					self.stopTrackingPolling()
-				}
-
-				self.errorTrackingCount++;
-			}
+		const self = this;
+		const generation = self.trackingPollGeneration;
+		const result = await self.sendTrackingRequest('track_info.cgi');
+		if (generation !== self.trackingPollGeneration) return;
+		const data = result?.response?.data;
+		const status = data?.tracking_info?.track_status;
+		if (status !== undefined && [0,1,2,3,4,5,'0','1','2','3','4','5'].includes(status)) {
+			self.data.trackingInformation = data;
+		} else {
+			// Never leave a stale green tracking indication after status is lost.
+			self.data.trackingInformation = {};
+			if (self.config.verbose) self.log('debug', `Error Getting Tracking Information Data: ${trackingErrorText(result, NO_RESPONSE)}`);
 		}
-		catch(error) {
-			if (self.config.verbose) {
-				self.log('error', `Error Getting Data: ${error}`);
-			}
-			//self.updateStatus(InstanceStatus.Error)
-			// Cleanup polling
-			if (self.config.continuePolling !== true) {
-				self.stopTrackingPolling()
-			}
-		}
+		self.checkVariables();
+		self.checkFeedbacks();
 	},
 
 	async sendTrackingCommand(base, cmd) {
@@ -288,10 +208,7 @@ module.exports = {
 					//self.updateStatus(InstanceStatus.ConnectionFailure)
 				}
 
-				// Cleanup polling
-				if (self.config.continuePolling !== true) {
-					self.stopTrackingPolling()
-				}
+
 
 				self.errorTrackingCount++;
 			}
@@ -301,10 +218,7 @@ module.exports = {
 				self.log('error', `Error Sending Tracking Command: ${error}`);
 			}
 			//self.updateStatus(InstanceStatus.Error)
-			// Cleanup polling
-			if (self.config.continuePolling !== true) {
-				self.stopTrackingPolling()
-			}
+
 		}
 	}
 }

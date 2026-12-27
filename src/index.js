@@ -54,9 +54,7 @@ class canonptzInstance extends InstanceBase {
 			clearInterval(this.pollTimerOnlineStatus);
 		}
 
-		if (this.pollTrackingTimer) {
-			clearInterval(this.pollTrackingTimer);
-		}
+		this.stopTrackingPolling();
 	}
 
 	async init(config) {
@@ -65,6 +63,7 @@ class canonptzInstance extends InstanceBase {
 
 	async configUpdated(config) {
 		this.updateStatus('connecting')
+		this.stopTrackingPolling();
 
 		// polling is running and polling has been de-selected by config change
 		if (this.pollTimer !== undefined) {
