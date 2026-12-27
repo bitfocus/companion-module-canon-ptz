@@ -716,7 +716,7 @@ module.exports = {
 			if (self.config.enableTracking) {
 				//build the auto tracking add on variables if enabled
 				if (self.data.trackingConfig) {
-					variableValues.tracking_autotracking = self.data.trackingConfig.trackingEnable == '1' ? 'On' : 'Off';
+					variableValues.tracking_autotracking = [0,1,'0','1'].includes(self.data.trackingConfig.trackingEnable) ? (self.data.trackingConfig.trackingEnable == '1' ? 'On' : 'Off') : 'Unknown';
 					variableValues.tracking_autozoom = self.data.trackingConfig.autoZoomEnable == '1' ? 'On' : 'Off';
 					variableValues.tracking_sensitivity = self.data.trackingConfig.sensitivity;
 					variableValues.tracking_fixtilt = self.data.trackingConfig.tiltFixed == '1' ? 'On' : 'Off';
@@ -782,6 +782,9 @@ module.exports = {
 						}
 					}
 
+					variableValues.tracking_status = 'Unknown';
+					variableValues.tracking_status_raw = '';
+					variableValues.tracking_target_lock = 'Unknown';
 					/* Target Detection and Lock */
 					if (self.data.trackingInformation.tracking_info) {
 						let trackingInfo = self.data.trackingInformation.tracking_info;

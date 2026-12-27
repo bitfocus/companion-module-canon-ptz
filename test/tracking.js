@@ -8,6 +8,10 @@
 //Run with: npm test
 
 const tracking = require('../src/tracking')
+const feedbacks = require('../src/feedbacks')
+const cameraState = require('../src/state')
+const utils = require('../src/utils')
+const API = require('../src/api')
 
 let failures = []
 
@@ -143,6 +147,71 @@ async function run() {
 		await tracking.sendTrackingCommand.call(self, 'update_config.cgi', 'sensitivity=9')
 
 		check('applied change logs nothing', self.logs.length === 0)
+	}
+
+	// The Lite add-on can reject a batched key but still provide trackingEnable.
+	{
+		const self = makeInstance((cmd) => cmd === 'get_config.cgi?keys=trackingEnable'
+			? ok({ status_code: 'G0_100', trackingEnable: 1 })
+			: { status: 'failed' })
+		self.config.continuePolling = false
+		await self.getCameraTrackingConfig()
+		check('single-key fallback works', self.data.trackingConfig.trackingEnable === 1)
+		check('batch failure does not halt polling', !self.pollStopped)
+	}
+
+	// All live tracking codes remain available even if configuration data fails.
+	// Also ensure numeric 0 is recognized as off, and a dropped status does not
+	// leave a stale tracking indication.
+	for (const model of ['Canon CR-N300', 'Canon CR-N500']) {
+		const self = {
+			config: { model, enableTracking: true, verbose: false, continuePolling: false },
+			data: cameraState.defaultData(),
+			...cameraState.defaultIndexes(),
+			...feedbacks, ...utils, ...tracking,
+			setFeedbackDefinitions(d) { this.definitions = d },
+			checkVariables() {}, checkFeedbacks() {}, log() {}
+		}
+		self.initFeedbacks()
+		for (let status = 0; status <= 5; status++) {
+			self.sendTrackingRequest = async (cmd) => cmd === 'track_info.cgi'
+				? ok({ tracking_info: { track_status: status } })
+				: { status: 'failed' }
+			await self.getCameraTrackingConfig()
+			await self.getCameraTrackingInformation()
+			for (let option = 0; option <= 5; option++) {
+				check(`${model}: ${status} matches only ${option}`,
+					self.definitions.tracking_status.callback({ options: { option: String(option) } }) === (option === status))
+			}
+		}
+		self.sendTrackingRequest = async () => ({ status: 'failed' })
+		await self.getCameraTrackingInformation()
+		check(`${model}: failed read clears stale status`, !self.definitions.tracking_status.callback({ options: { option: '5' } }))
+		self.sendTrackingRequest = async () => ok({ tracking_info: { track_status: 3 } })
+		await self.getCameraTrackingInformation()
+		check(`${model}: status recovers`, self.definitions.tracking_status.callback({ options: { option: '3' } }))
+		self.data.trackingConfig.trackingEnable = 0
+		check(`${model}: numeric zero means off`, self.definitions.tracking_autotracking.callback({ options: { option: '0' } }))
+	}
+
+	// Polls and actions using one Digest client must never overlap.
+	{
+		const self = { ...tracking, config: { host: 'localhost', httpPort: 80, trackingAddonUrl: '/test/', username: '', password: '' } }
+		self.trackingApiKey = ['localhost',80,'/test/','',''].join('|')
+		let active = 0, maxActive = 0, order = []
+		self.trackingApi = { async sendRequest(cmd) {
+			active++; maxActive = Math.max(active, maxActive); order.push(cmd)
+			await new Promise((resolve) => setTimeout(resolve, 10))
+			active--
+			return ok({})
+		} }
+		await Promise.all(['track_info.cgi','get_config.cgi?keys=trackingEnable','update_config.cgi?trackingEnable=1'].map((cmd) => self.sendTrackingRequest(cmd)))
+		check('digest requests serialized', maxActive === 1)
+		check('command order preserved', order[2] === 'update_config.cgi?trackingEnable=1')
+		const api = new API({ host: 'localhost', httpPort: 80, username: 'test', password: 'test' })
+		api.challenge = { scheme: 'Digest', params: { realm: 'test', nonce: 'test', qop: 'auth' } }
+		api.nonceCount = 9
+		check('digest nonce count is hexadecimal', api.digestHeader('GET','/test').includes('nc=0000000a'))
 	}
 
 	if (failures.length > 0) {

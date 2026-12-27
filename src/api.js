@@ -28,6 +28,7 @@ class API {
 		const apiHost = config.host
 		const apiPort = config.httpPort
 
+		self.isTracking = basePath !== '/-wvhttp-01-/';
 		self.baseUrl = `http://${apiHost}:${apiPort}${basePath}`
 
 		self.username = config.username || ''
@@ -51,7 +52,7 @@ class API {
 		const { params } = self.challenge;
 
 		self.nonceCount++;
-		const nc = String(self.nonceCount).padStart(8, '0');
+		const nc = self.nonceCount.toString(16).padStart(8, '0');
 		const cnonce = crypto.randomBytes(8).toString('hex');
 
 		const ha1 = md5(`${self.username}:${params.realm}:${self.password}`);
@@ -118,6 +119,7 @@ class API {
 
 			return await axios.get(requestUrl, {
 				headers,
+				...(self.isTracking ? { timeout: 3000 } : {}),
 				//a 401 is a challenge to answer, not a transport failure
 				validateStatus: (status) => (status >= 200 && status < 300) || status === 401,
 			});

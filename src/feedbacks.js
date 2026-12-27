@@ -812,7 +812,7 @@ module.exports = {
 				callback: function (feedback, bank) {
 					let opt = feedback.options;
 
-					if (self.data.trackingConfig && self.data.trackingConfig.trackingEnable) {
+					if (self.data.trackingConfig && [0, 1, '0', '1'].includes(self.data.trackingConfig.trackingEnable)) {
 						if (self.data.trackingConfig.trackingEnable == opt.option) {
 							return true
 						}
