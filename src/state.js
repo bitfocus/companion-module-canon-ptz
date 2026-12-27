@@ -16,6 +16,7 @@ module.exports = {
 			cameraName: '',
 			powerState: '',
 			tallyState: '',
+			tallyMode: '',
 			tallyProgram: '',
 			tallyPreview: '',
 			digitalZoom: '',
