@@ -3,7 +3,7 @@
 	"version": "2.11.0",
 	"main": "src/index.js",
 	"scripts": {
-		"test": "node test/smoke.js && node test/trace.js && node test/tracking.js && node test/media.js"
+		"test": "node test/smoke.js && node test/trace.js && node test/tracking.js && node test/media.js && node test/stabilization.js"
 	},
 	"license": "MIT",
 	"repository": {

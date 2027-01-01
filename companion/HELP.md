@@ -6,6 +6,7 @@ Canon PTZ
 
 Model capabilities follow the feature tables in Canon's XC Protocol Specifications (BPE-7216-011). A few notes on the newer models:
 
+- The CR-N300 and CR-N500 support Off, Standard and Powered image stabilization. Feedback and the mode variable report the camera's actual state (off/on1/on2).
 - On the CR-N100, CR-N350 and CR-N400 the ND filter value is read-only. Use **Exposure - ND Filter Mode** (Assist / Fixed) to control it; the ND filter value is still reported as a variable.
 - The CR-N350 and CR-N400 have no Scene shooting mode and no Av/Tv exposure modes, and their gain tops out at 30.0 dB.
 - The CR-N350 and CR-N400 add Advanced Zoom, Spot (Touch) AF, gain increment, and iris increment/fine controls.
@@ -38,7 +39,7 @@ The actions are separated into the following categories:
 - Digital Zoom On/Off
 - Digital Magnification On/Off
 - Digital Magnification Value
-- Image Stabilization On/Off
+- Image Stabilization Mode
 - Send Custom Command
 - Change Module IP
 
