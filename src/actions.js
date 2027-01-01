@@ -391,31 +391,30 @@ module.exports = {
 		}
 
 		if (s.imageStabilization == true) {
+			// The CR-N300 and CR-N500 support both standard and powered IS.
+			const poweredIS = ['CR-N300', 'CR-N500'].includes(SERIES.id)
 			actions.imageStabilization = {
-				name: 'Image Stabilization On/Off',
+				name: 'Image Stabilization Mode',
 				options: [
 					{
 						type: 'dropdown',
-						label: 'On/Off',
+						label: 'Mode',
 						id: 'bol',
 						default: 0,
 						choices: [
 							{ id: 0, label: 'Off' },
-							{ id: 1, label: 'On' },
+							{ id: 1, label: poweredIS ? 'Standard' : 'On' },
+							...(poweredIS ? [{ id: 2, label: 'Powered' }] : []),
 						],
 					},
 				],
 				callback: async (action) => {
-					if (action.options.bol == 0) {
-						cmd = 'c.1.is=off'
-						self.data.imageStabilization = 'off';
-					}
-					if (action.options.bol == 1) {
-						cmd = 'c.1.is=on1'
-						self.data.imageStabilization = 'on1';
-					}
-					self.sendPTZ(self.ptzCommand, cmd)
-					self.getCameraInformation_Delayed();
+					// Preserve the existing 0/1 option IDs and use camera readback for state.
+					const mode = String(action.options.bol)
+					const value = mode === '0' ? 'off' : mode === '1' ? 'on1' : mode === '2' && poweredIS ? 'on2' : null
+					if (!value) return
+					await self.sendPTZ(self.ptzCommand, 'c.1.is=' + value)
+					self.getCameraInformation_Delayed()
 				}
 			}
 		}

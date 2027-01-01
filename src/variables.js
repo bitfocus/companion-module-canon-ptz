@@ -58,7 +58,7 @@ module.exports = {
 			variables.push({ variableId: 'digitalMagnificationValue', name: 'Digital Magnification Value' })
 		}
 		if (SERIES.variables.imageStabilization == true) {
-			variables.push({ variableId: 'imageStabilization', name: 'Image Stabilization ON/OFF' })
+			variables.push({ variableId: 'imageStabilization', name: 'Image Stabilization Mode' })
 		}
 		if (SERIES.variables.firmwareVersion == true) {
 			variables.push({ variableId: 'firmwareVersion', name: 'Firmware Version' })

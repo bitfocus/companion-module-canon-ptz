@@ -303,10 +303,11 @@ module.exports = {
 		}
 
 		if (SERIES.feedbacks.imageStabilization == true) {
+			const poweredIS = ['CR-N300', 'CR-N500'].includes(SERIES.id)
 			feedbacks.imageStabilization = {
 				type: 'boolean',
 				name: 'System - Image Stabilization State',
-				description: 'Indicate if Image Stabilization is ON or OFF',
+				description: 'Indicate the reported Image Stabilization mode',
 				defaultStyle: {
 					color: foregroundColor,
 					bgcolor: backgroundColorRed,
@@ -319,27 +320,15 @@ module.exports = {
 						default: '1',
 						choices: [
 							{ id: '0', label: 'Off' },
-							{ id: '1', label: 'On' },
+							{ id: '1', label: poweredIS ? 'Standard' : 'On' },
+							...(poweredIS ? [{ id: '2', label: 'Powered' }] : []),
 						]
 					}
 				],
-				callback: function (feedback, bank) {
-					let opt = feedback.options
-					switch (opt.option) {
-						case '0':
-							if (self.data.imageStabilization === 'off') {
-								return true
-							}
-							break
-						case '1':
-							if (self.data.imageStabilization === 'on1') {
-								return true
-							}
-							break
-						default:
-							break
-					}
-					return false
+				callback: function (feedback) {
+					const mode = String(feedback.options.option)
+					const expected = mode === '0' ? 'off' : mode === '1' ? 'on1' : mode === '2' && poweredIS ? 'on2' : null
+					return expected !== null && self.data.imageStabilization === expected
 				}
 			}
 		}
